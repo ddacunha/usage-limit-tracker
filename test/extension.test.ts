@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import ext from "../src/extension.ts";
 
 /** Fake host: records handlers, widget calls, notifications. */
-function fakeHost(opts: { omp?: boolean; anthropicToken?: string } = {}) {
+function fakeHost(opts: { omp?: boolean | "legacy"; anthropicToken?: string } = {}) {
+	const usage = {
+		data: [{ provider: "openai-codex", fetchedAt: Date.now(), limits: [{ id: "p", label: "5h", window: { id: "5h", label: "5h", durationMs: 18000_000, resetsAt: Date.now() + 3600_000 }, amount: { usedFraction: 0.66, unit: "percent" } }] }],
+		// Reads `this`, like omp's class methods: a detached call must fail.
+		async reports() { return this.data; },
+	};
 	const handlers: Record<string, Function[]> = {};
 	const commands: Record<string, Function> = {};
 	const widgets: any[] = [];
@@ -13,7 +18,7 @@ function fakeHost(opts: { omp?: boolean; anthropicToken?: string } = {}) {
 		model: { provider: "anthropic", id: "claude-x" },
 		ui: { setWidget: (k: string, lines: any, o: any) => widgets.push([k, lines, o]), notify: (m: string) => notes.push(m) },
 		modelRegistry: opts.omp
-			? { authStorage: { fetchUsageReports: async () => [{ provider: "openai-codex", fetchedAt: Date.now(), limits: [{ id: "p", label: "5h", window: { id: "5h", label: "5h", durationMs: 18000_000, resetsAt: Date.now() + 3600_000 }, amount: { usedFraction: 0.66, unit: "percent" } }] }] } }
+			? { authStorage: opts.omp === "legacy" ? { data: usage.data, async fetchUsageReports() { return this.data; } } : { usage } }
 			: { getProviderAuth: async (p: string) => (p === "anthropic" && opts.anthropicToken ? { auth: { apiKey: opts.anthropicToken }, source: "OAuth" } : undefined) },
 	};
 	const api = {
@@ -37,12 +42,14 @@ test("headers on a reply create the widget below the editor", async () => {
 	await h.fire("session_shutdown", {});
 });
 
-test("omp host: session_start polls fetchUsageReports and renders", async () => {
-	const h = fakeHost({ omp: true });
-	await h.fire("session_start", { reason: "startup" });
-	assert.match(h.widgets.at(-1)![1][0], /ChatGPT.*5h .*66%/);
-	await h.fire("session_shutdown", {});
-});
+for (const [api, omp] of [["authStorage.usage.reports", true], ["legacy authStorage.fetchUsageReports", "legacy"]] as const) {
+	test(`omp host: session_start polls ${api} and shows ChatGPT while a Claude model is active`, async () => {
+		const h = fakeHost({ omp });
+		await h.fire("session_start", { reason: "startup" });
+		assert.match(h.widgets.at(-1)![1][0], /ChatGPT.*5h .*66%/);
+		await h.fire("session_shutdown", {});
+	});
+}
 
 test("pi host: polls anthropic usage api with OAuth token (fetch mocked)", async () => {
 	const orig = globalThis.fetch;
