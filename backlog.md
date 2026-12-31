@@ -6,6 +6,8 @@
 
 - [ ] Watch our upstream PR https://github.com/mattstrayer/usage-limit-tracker/pull/3 (removes the hook file). Once it merges or closes, sync the fork and delete the `fix/load-extension-once` branch. If the maintainer wants older omp versions supported, switch to a guard against loading twice. (added 2026-12-31)
 
+- [ ] Watch our upstream PR https://github.com/mattstrayer/usage-limit-tracker/pull/4 (one-line layout and aligned columns). Not run on pi, only checked against its 1.12.0 types. Once it merges or closes, sync the fork and delete the `feat/fit-and-align` branch. (added 2026-12-31)
+
 ## Done
 
 - [x] Align the bars of all subscriptions in shared columns, at every terminal width. (2026-12-31)
