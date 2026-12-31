@@ -14,7 +14,7 @@ export interface Window {
 export interface RenderOptions {
 	/** Bar cells per window; 0 leaves the bar out. */
 	width?: number;
-	/** Columns available to `renderLine`. It drops detail until the line fits. */
+	/** Columns available to `renderLines`. It drops detail until every line fits. */
 	maxWidth?: number;
 	/** Show the time to reset. Default true. */
 	countdown?: boolean;
@@ -99,20 +99,43 @@ function cut(line: string, max: number): string {
 	}).join("");
 }
 
+const visibleLength = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length;
+
 /**
- * Render a full line: `<name>  5h …  7d …`. With `maxWidth` it stays on one row:
- * bars shrink first, then countdowns go, then the bars, and only then is text cut.
+ * Render one line per subscription, `<name>  5h …  7d …`, with the nth windows in a shared
+ * column. With `maxWidth` each stays on one row: bars shrink first, then countdowns go, then
+ * the bars, and only then is text cut. Every line gets the same treatment so columns match.
  */
-export function renderLine(name: string, windows: Window[], o: RenderOptions = {}): string {
+export function renderLines(subs: Array<{ name: string; windows: Window[] }>, o: RenderOptions = {}): string[] {
+	const nameWidth = Math.max(...subs.map((s) => s.name.length));
+	const labelWidths: number[] = [];
+	for (const s of subs) s.windows.forEach((w, i) => { labelWidths[i] = Math.max(labelWidths[i] ?? 0, w.label.length); });
+
 	const draw = (opts: RenderOptions) => {
-		const head = opts.color ?? true ? `${ESC}1m${name}${RST}` : name;
-		return [head, ...windows.map((w) => renderWindow(w, opts))].join("  ");
+		const rows = subs.map((s) => s.windows.map((w, i) => renderWindow({ ...w, label: w.label.padEnd(labelWidths[i]) }, opts)));
+		const cellWidths = labelWidths.map((_, i) => Math.max(...rows.map((cells) => visibleLength(cells[i] ?? ""))));
+		return rows.map((cells, r) => {
+			const name = subs[r].name.padEnd(nameWidth);
+			const head = opts.color ?? true ? `${ESC}1m${name}${RST}` : name;
+			// Pad between cells only: no trailing blanks.
+			return [head, ...cells.map((c, i) => (i < cells.length - 1 ? c + " ".repeat(cellWidths[i] - visibleLength(c)) : c))].join("  ");
+		});
 	};
-	if (o.maxWidth === undefined) return draw(o);
+
+	const { maxWidth } = o;
+	if (maxWidth === undefined) return draw(o);
 	for (const countdown of [true, false]) {
-		const withoutBars = draw({ ...o, width: 1, countdown, color: false }).length - windows.length;
-		const width = Math.min(o.width ?? BAR, Math.floor((o.maxWidth - withoutBars) / windows.length));
+		const room = draw({ ...o, width: 1, countdown, color: false }).map((line, r) => {
+			const bars = subs[r].windows.length;
+			return Math.floor((maxWidth - (line.length - bars)) / bars);
+		});
+		const width = Math.min(o.width ?? BAR, ...room);
 		if (width >= MIN_BAR) return draw({ ...o, width, countdown });
 	}
-	return cut(draw({ ...o, width: 0, countdown: false }), o.maxWidth);
+	return draw({ ...o, width: 0, countdown: false }).map((line) => cut(line, maxWidth));
+}
+
+/** Render a single subscription's line. */
+export function renderLine(name: string, windows: Window[], o: RenderOptions = {}): string {
+	return renderLines([{ name, windows }], o)[0];
 }

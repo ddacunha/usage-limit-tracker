@@ -2,7 +2,7 @@
  * pi / oh-my-pi extension: per-subscription usage limit bars.
  * Works on both hosts. Uses only structural types so it needs no host package at compile time.
  */
-import { renderLine } from "./render.ts";
+import { renderLines } from "./render.ts";
 import { MUTED, PASTEL, VIVID, type Palette } from "./smart-color.ts";
 import { fetchAnthropicUsage } from "./sources/anthropic.ts";
 import { fetchCodexUsage } from "./sources/codex.ts";
@@ -58,10 +58,7 @@ export default function usageLimitTracker(pi: HostAPI): void {
 	function render(): void {
 		if (!ctx || ctx.hasUI === false) return;
 		if (!visible || store.size === 0) return ctx.ui.setWidget(WIDGET, undefined);
-		const rows = (maxWidth?: number) => {
-			const t = now();
-			return store.all().map((s) => renderLine(s.name, s.windows, { now: t, palette, maxWidth }));
-		};
+		const rows = (maxWidth?: number) => renderLines(store.all(), { now: now(), palette, maxWidth });
 		// Only a terminal host can call back with a width; others (RPC) take plain lines.
 		ctx.ui.setWidget(WIDGET, ctx.mode === "tui" ? () => ({ render: rows, invalidate() {} }) : rows(), { placement: "belowEditor" });
 	}
@@ -157,8 +154,7 @@ export default function usageLimitTracker(pi: HostAPI): void {
 			await poll();
 			const subs = store.all();
 			if (!subs.length) return c.ui.notify(lastError ? `usage: no data (${lastError})` : "limits: no subscription data yet — send a message or log in via /login", "warning");
-			const t = now();
-			c.ui.notify(subs.map((s) => `${renderLine(s.name, s.windows, { now: t, color: false })}  [${s.source}]`).join("\n"), "info");
+			c.ui.notify(renderLines(subs, { now: now(), color: false }).map((line, i) => `${line}  [${subs[i].source}]`).join("\n"), "info");
 		},
 	});
 }

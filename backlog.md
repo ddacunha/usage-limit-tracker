@@ -8,6 +8,7 @@
 
 ## Done
 
+- [x] Align the bars of all subscriptions in shared columns, at every terminal width. (2026-12-31)
 - [x] Keep each subscription on one line in narrow terminals: bars shrink, then countdowns and bars are dropped. (2026-12-31)
 - [x] Linked and marketplace installs loaded the extension twice, from `package.json` `omp.extensions` and from `hooks/pre/usage-limit-tracker.ts`. Removed the hook file: omp 19.9.1 loads `omp.extensions` for marketplace installs too. (2026-12-31)
 - [x] ChatGPT usage only showed after using a ChatGPT model: omp moved `authStorage.fetchUsageReports()` to `authStorage.usage.reports()`, so polling silently stopped and only response headers were left. (2026-12-31)

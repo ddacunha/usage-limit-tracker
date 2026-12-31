@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderLine, renderWindow, type Window } from "../src/render.ts";
+import { renderLine, renderLines, renderWindow, type Window } from "../src/render.ts";
 import { parseAnthropicHeaders, parseCodexHeaders } from "../src/sources/headers.ts";
 import { parseAnthropicUsage } from "../src/sources/anthropic.ts";
 import { fromOmpReports } from "../src/sources/omp.ts";
@@ -82,14 +82,41 @@ test("render: maxWidth shrinks bars, then drops countdowns, then bars", () => {
 	assert.equal(fit(20), "ChatGPT  5h  50% ●  ");
 });
 
-test("render: no width ever overflows, with or without color", () => {
-	const w: Window[] = ["5h", "7d", "7d·fable"].map((label) => ({ label, used: 1, resetsAt: now + 5 * D, windowSecs: 7 * D }));
+const chatgpt = { name: "ChatGPT", windows: [
+	{ label: "5h", used: 1, resetsAt: now + 11 * H, windowSecs: 5 * H },
+	{ label: "7d", used: 0.22, resetsAt: now + 5 * D, windowSecs: 7 * D },
+] };
+const claude = { name: "Claude", windows: [
+	{ label: "5h", used: 0.2, resetsAt: now + 2 * H, windowSecs: 5 * H },
+	{ label: "7d", used: 0.3, resetsAt: now + 3 * D, windowSecs: 7 * D },
+	{ label: "7d·fable", used: 0.16, resetsAt: now + 3 * D, windowSecs: 7 * D },
+] };
+
+test("render: columns line up across subscriptions, whatever the name, label or countdown length", () => {
+	assert.deepEqual(renderLines([chatgpt, claude], { color: false, now }), [
+		"ChatGPT  5h │█████████ 100% ▲ 11h00m  7d ██│░░░░░░░  22% ● 5d0h",
+		"Claude   5h ██░░░░│░░░  20% ● 2h00m   7d ███░░│░░░░  30% ● 3d0h  7d·fable █░░░░│░░░░  16% ● 3d0h",
+	]);
+	const daily = { name: "Gemini", windows: [{ label: "1d·pro", used: 0.4 }, { label: "1d", used: 0.1 }] };
+	assert.deepEqual(renderLines([claude, daily], { color: false, now }), [
+		"Claude  5h     ██░░░░│░░░  20% ● 2h00m  7d ███░░│░░░░  30% ● 3d0h  7d·fable █░░░░│░░░░  16% ● 3d0h",
+		"Gemini  1d·pro ████░░░░░░  40%          1d █░░░░░░░░░  10%",
+	]);
+});
+
+test("render: at every width no line overflows, columns stay aligned, color matches plain", () => {
+	const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 	for (let maxWidth = 1; maxWidth <= 130; maxWidth++) {
-		const text = renderLine("Claude", w, { color: false, now, maxWidth });
-		const colored = renderLine("Claude", w, { now, maxWidth });
-		assert.ok(text.length <= maxWidth, `${text.length} > ${maxWidth}`);
-		assert.equal(colored.replace(/\x1b\[[0-9;]*m/g, ""), text);
-		assert.ok(colored.endsWith("\x1b[0m") || /\x1b\[0m[^\x1b]*$/.test(colored), "style left open");
+		const text = renderLines([chatgpt, claude], { color: false, now, maxWidth });
+		const colored = renderLines([chatgpt, claude], { now, maxWidth });
+		assert.deepEqual(colored.map(strip), text);
+		for (const line of text) assert.ok(line.length <= maxWidth, `${line.length} > ${maxWidth}`);
+		for (const line of colored) assert.match(line, /\x1b\[0m[^\x1b]*$/, "style left open");
+		// Uncut lines: both windows start and their percentages end at the same column.
+		if (text.every((l) => l.split("%").length > 2)) {
+			const at = (l: string) => [l.indexOf("5h"), l.indexOf("%"), l.indexOf("7d"), l.indexOf("%", l.indexOf("7d"))];
+			assert.deepEqual(at(text[0]), at(text[1]), `misaligned at ${maxWidth}`);
+		}
 	}
 });
 
