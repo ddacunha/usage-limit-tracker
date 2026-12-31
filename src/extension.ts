@@ -11,7 +11,13 @@ import { fromOmpReports, type OmpUsageReport } from "./sources/omp.ts";
 import { SubscriptionStore } from "./store.ts";
 
 // ---- minimal host surface (pi and omp both satisfy this) ----
+interface WidgetRows {
+	render: (width: number) => string[];
+	/** pi requires it; nothing is cached here. */
+	invalidate: () => void;
+}
 interface HostCtx {
+	mode?: string;
 	model?: { provider?: string; id?: string };
 	modelRegistry?: {
 		getProviderAuth?: (p: string) => Promise<{ auth?: { apiKey?: string }; source?: string } | undefined>;
@@ -23,7 +29,7 @@ interface HostCtx {
 	};
 	hasUI?: boolean;
 	ui: {
-		setWidget: (key: string, lines: string[] | undefined, o?: { placement?: "aboveEditor" | "belowEditor" }) => void;
+		setWidget: (key: string, content: string[] | (() => WidgetRows) | undefined, o?: { placement?: "aboveEditor" | "belowEditor" }) => void;
 		notify: (msg: string, level?: "info" | "warning" | "error") => void;
 	};
 	setInterval?: (fn: () => void, ms: number) => unknown;
@@ -52,9 +58,12 @@ export default function usageLimitTracker(pi: HostAPI): void {
 	function render(): void {
 		if (!ctx || ctx.hasUI === false) return;
 		if (!visible || store.size === 0) return ctx.ui.setWidget(WIDGET, undefined);
-		const t = now();
-		const lines = store.all().map((s) => renderLine(s.name, s.windows, { now: t, palette }));
-		ctx.ui.setWidget(WIDGET, lines, { placement: "belowEditor" });
+		const rows = (maxWidth?: number) => {
+			const t = now();
+			return store.all().map((s) => renderLine(s.name, s.windows, { now: t, palette, maxWidth }));
+		};
+		// Only a terminal host can call back with a width; others (RPC) take plain lines.
+		ctx.ui.setWidget(WIDGET, ctx.mode === "tui" ? () => ({ render: rows, invalidate() {} }) : rows(), { placement: "belowEditor" });
 	}
 
 	async function poll(): Promise<void> {

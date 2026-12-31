@@ -12,13 +12,21 @@ export interface Window {
 }
 
 export interface RenderOptions {
+	/** Bar cells per window; 0 leaves the bar out. */
 	width?: number;
+	/** Columns available to `renderLine`. It drops detail until the line fits. */
+	maxWidth?: number;
+	/** Show the time to reset. Default true. */
+	countdown?: boolean;
 	palette?: Palette;
 	profile?: Profile;
 	now?: number; // unix seconds
 	color?: boolean; // emit ANSI truecolor
 }
 
+const BAR = 10;
+/** Below this a bar says less than the countdown it would make room for. */
+const MIN_BAR = 4;
 const ESC = "\x1b[";
 const RST = `${ESC}0m`;
 const DIM = `${ESC}2m`;
@@ -37,7 +45,7 @@ export function formatReset(resetsAt: number, now: number): string {
 
 /** Render one quota window: `5h ████░░│░░░  42% ● 1h30m` */
 export function renderWindow(w: Window, o: RenderOptions = {}): string {
-	const width = o.width ?? 10;
+	const width = o.width ?? BAR;
 	const pal = o.palette ?? MUTED;
 	const prof = o.profile ?? BALANCED;
 	const now = o.now ?? Math.floor(Date.now() / 1000);
@@ -55,7 +63,7 @@ export function renderWindow(w: Window, o: RenderOptions = {}): string {
 		tick = Math.min(width - 1, Math.floor(e * width));
 		const z = zone(r, prof);
 		glyph = z === "warning" || z === "hot" ? " ▲" : " ●";
-		reset = ` ${formatReset(w.resetsAt, now)}`;
+		if (o.countdown ?? true) reset = ` ${formatReset(w.resetsAt, now)}`;
 	} else {
 		r = thresholdRisk(used);
 	}
@@ -76,12 +84,35 @@ export function renderWindow(w: Window, o: RenderOptions = {}): string {
 		bar += ch;
 	}
 	const pctStr = `${String(pct).padStart(3)}%${glyph}`;
-	return color ? `${w.label} ${bar}${RST} ${fg(rgb)}${pctStr}${RST}${reset}` : `${w.label} ${bar} ${pctStr}${reset}`;
+	const gauge = width > 0 ? `${bar}${color ? RST : ""} ` : "";
+	return color ? `${w.label} ${gauge}${fg(rgb)}${pctStr}${RST}${reset}` : `${w.label} ${gauge}${pctStr}${reset}`;
 }
 
-/** Render a full line: `<name>  5h …  7d …` */
+/** Cut to `max` columns, keeping every color code so styles still get reset. */
+function cut(line: string, max: number): string {
+	let left = max;
+	return line.split(/(\x1b\[[0-9;]*m)/).map((part) => {
+		if (part.startsWith(ESC)) return part;
+		const text = part.slice(0, left);
+		left -= text.length;
+		return text;
+	}).join("");
+}
+
+/**
+ * Render a full line: `<name>  5h …  7d …`. With `maxWidth` it stays on one row:
+ * bars shrink first, then countdowns go, then the bars, and only then is text cut.
+ */
 export function renderLine(name: string, windows: Window[], o: RenderOptions = {}): string {
-	const color = o.color ?? true;
-	const head = color ? `${ESC}1m${name}${RST}` : name;
-	return [head, ...windows.map((w) => renderWindow(w, o))].join("  ");
+	const draw = (opts: RenderOptions) => {
+		const head = opts.color ?? true ? `${ESC}1m${name}${RST}` : name;
+		return [head, ...windows.map((w) => renderWindow(w, opts))].join("  ");
+	};
+	if (o.maxWidth === undefined) return draw(o);
+	for (const countdown of [true, false]) {
+		const withoutBars = draw({ ...o, width: 1, countdown, color: false }).length - windows.length;
+		const width = Math.min(o.width ?? BAR, Math.floor((o.maxWidth - withoutBars) / windows.length));
+		if (width >= MIN_BAR) return draw({ ...o, width, countdown });
+	}
+	return cut(draw({ ...o, width: 0, countdown: false }), o.maxWidth);
 }

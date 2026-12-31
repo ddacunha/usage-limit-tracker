@@ -67,6 +67,32 @@ test("render: unknown provider without duration uses the provider's window label
 	assert.equal(plain(s.name, s.windows), "acme  Credits ██░░░░░░░░  20%");
 });
 
+test("render: maxWidth shrinks bars, then drops countdowns, then bars", () => {
+	const w: Window[] = [
+		{ label: "5h", used: 0.5, resetsAt: now + 2 * H, windowSecs: 5 * H },
+		{ label: "7d", used: 0.3, resetsAt: now + 5 * D, windowSecs: 7 * D },
+	];
+	const fit = (maxWidth: number) => renderLine("ChatGPT", w, { color: false, now, maxWidth });
+	assert.equal(fit(200), plain("ChatGPT", w));
+	assert.equal(fit(62), plain("ChatGPT", w));
+	assert.equal(fit(61), "ChatGPT  5h ████░│░░░  50% ● 2h00m  7d ██│░░░░░░  30% ● 5d0h");
+	assert.equal(fit(50), "ChatGPT  5h ██│░  50% ● 2h00m  7d █│░░  30% ● 5d0h");
+	assert.equal(fit(49), "ChatGPT  5h ████░│░░░  50% ●  7d ██│░░░░░░  30% ●");
+	assert.equal(fit(38), "ChatGPT  5h  50% ●  7d  30% ●");
+	assert.equal(fit(20), "ChatGPT  5h  50% ●  ");
+});
+
+test("render: no width ever overflows, with or without color", () => {
+	const w: Window[] = ["5h", "7d", "7d·fable"].map((label) => ({ label, used: 1, resetsAt: now + 5 * D, windowSecs: 7 * D }));
+	for (let maxWidth = 1; maxWidth <= 130; maxWidth++) {
+		const text = renderLine("Claude", w, { color: false, now, maxWidth });
+		const colored = renderLine("Claude", w, { now, maxWidth });
+		assert.ok(text.length <= maxWidth, `${text.length} > ${maxWidth}`);
+		assert.equal(colored.replace(/\x1b\[[0-9;]*m/g, ""), text);
+		assert.ok(colored.endsWith("\x1b[0m") || /\x1b\[0m[^\x1b]*$/.test(colored), "style left open");
+	}
+});
+
 test("render: color output wraps label-free segments in ANSI, plain does not", () => {
 	const w: Window = { label: "5h", used: 0.5, resetsAt: now + H, windowSecs: 5 * H };
 	assert.match(renderWindow(w, { now }), /\x1b\[38;2;/);
